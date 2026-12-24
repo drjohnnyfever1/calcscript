@@ -80,7 +80,11 @@ result. ans still works as that same built-in. You cannot assign to
 $ans. A name like $sin is a variable and does not replace sin.
 
 if cond then a else b evaluates only the chosen branch. Comparisons
-are < <= > >= == !=, and not flips zero and nonzero. sum and prod
+are < <= > >= == !=. not, and, and or are logical: a nonzero value is
+true, and the result is 1 or 0. and is tighter than or, and both are
+looser than comparisons, so 2 < 3 and 4 > 1 is 1. and skips its right
+side when the left is zero. or skips its right side when the left is
+nonzero. 0 and 1/0 is 0. 1 or 1/0 is 1. sum and prod
 take a $ index and integer bounds. while cond do body repeats the
 body while the condition is not zero and returns the last body value,
 or 0 if it never runs. Put several assignments in parentheses:
@@ -167,6 +171,12 @@ CHANGELOG
 - limb_grow does not double a capacity past INT_MAX / 2. limb_shl
   refuses a shift that does not fit in an int, and its writes stay
   inside the allocated buffer.
+- and and or are logical operators. Nonzero is true and the result
+  is 1 or 0. and is tighter than or and both are looser than
+  comparisons. The side that cannot change the result is not
+  evaluated.
+- acos of a value outside -1 to 1 is "error: acos domain". asin
+  still says "error: asin domain".
 - A variable name is at most 31 characters. A longer name is
   "error: variable name too long".
 - hypot(a, b, ...) is the square root of the sum of the squares. It

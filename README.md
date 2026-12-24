@@ -61,7 +61,7 @@ nfact(6)
 
 `$name` is a variable of at most 31 characters. A bare word is a command (`easter`, `funcs`, `exact`) or a function (`sin`, `square`). `$ans` is the previous result. `ans` still works as that same built-in. You cannot assign to `$ans`. A name like `$sin` is a variable and does not replace `sin`.
 
-`if cond then a else b` evaluates only the chosen branch. Comparisons are `< <= > >= == !=`, and `not` flips zero and nonzero. `sum` and `prod` take a `$` index and integer bounds. `while cond do body` repeats the body while the condition is not zero and returns the last body value, or 0 if it never runs. Put several assignments in parentheses: `($s = $s + $n; $n = $n - 1)`. There is no recursion limit. A loop or a recursive call runs until it finishes or the process runs out of memory. `funcs` lists what you defined.
+`if cond then a else b` evaluates only the chosen branch. Comparisons are `< <= > >= == !=`. `not`, `and`, and `or` are logical: a nonzero value is true, and the result is `1` or `0`. `and` is tighter than `or`, and both are looser than comparisons, so `2 < 3 and 4 > 1` is `1`. `and` skips its right side when the left is zero. `or` skips its right side when the left is nonzero. `0 and 1/0` is `0`. `1 or 1/0` is `1`. `sum` and `prod` take a `$` index and integer bounds. `while cond do body` repeats the body while the condition is not zero and returns the last body value, or 0 if it never runs. Put several assignments in parentheses: `($s = $s + $n; $n = $n - 1)`. There is no recursion limit. A loop or a recursive call runs until it finishes or the process runs out of memory. `funcs` lists what you defined.
 
 A semicolon inside parentheses stays in that expression. A semicolon outside parentheses splits statements, so a function body that needs several steps must wrap them in parentheses. Builtin function names cannot be redefined. Quote comparisons in the shell so `<` is not a redirect.
 
@@ -107,6 +107,8 @@ At the prompt, `batch` collects a program instead of running each line. The prom
 - Renamed from `calc_easter` to `calc_lang_c89`. The `easter YEAR` command is unchanged.
 - Renamed from `calc_lang_c89` to `calcscript`.
 - `limb_grow` does not double a capacity past `INT_MAX / 2`. `limb_shl` refuses a shift that does not fit in an `int`, and its writes stay inside the allocated buffer.
+- `and` and `or` are logical operators. Nonzero is true and the result is `1` or `0`. `and` is tighter than `or` and both are looser than comparisons. The side that cannot change the result is not evaluated.
+- `acos` of a value outside `-1` to `1` is `error: acos domain`. `asin` still says `error: asin domain`.
 - A variable name is at most 31 characters. A longer name is `error: variable name too long`.
 - `hypot(a, b, ...)` is the square root of the sum of the squares. It takes any number of arguments. `hypot(3, 4)` is `5`. `hypot(2, 3, 6, 6, 6)` is `11`. `hypot(-5)` is `5`.
 - A large angle is reduced with the full stored value of `pi`. At 20 digits, `sin(10^400)` is right. A larger angle is `error: trig argument too large` instead of a wrong result.

@@ -857,6 +857,54 @@ static int cmp_take(const char **p) {
     if (s[0] == '>') { *p = s + 1; return 6; }
     return 0;
 }
+/* End of one logical operand. stop_and also stops at "and". "or" always stops. */
+static const char *scan_logic(const char *p, int stop_and) {
+    int paren, ifs, whiles;
+    paren = 0;
+    ifs = 0;
+    whiles = 0;
+    while (*p) {
+        if (isspace((unsigned char)*p)) { p++; continue; }
+        if (*p == '(') { paren++; p++; continue; }
+        if (*p == ')') { if (paren == 0) break; paren--; p++; continue; }
+        if (*p == ',' && paren == 0) break;
+        if (*p == ';' && paren == 0) break;
+        if (*p == '$') {
+            p++;
+            while (isalnum((unsigned char)*p) || *p == '_') p++;
+            continue;
+        }
+        if (isalpha((unsigned char)*p) || *p == '_') {
+            const char *id = p;
+            size_t n;
+            int stop;
+            while (isalnum((unsigned char)*p) || *p == '_') p++;
+            n = (size_t)(p - id);
+            stop = 0;
+            if (paren == 0) {
+                if (n == 2 && id[0] == 'i' && id[1] == 'f') ifs++;
+                else if (n == 5 && strncmp(id, "while", 5) == 0) whiles++;
+                else if (n == 4 && strncmp(id, "else", 4) == 0) {
+                    if (ifs > 0) ifs--;
+                    else stop = 1;
+                } else if (n == 2 && id[0] == 'd' && id[1] == 'o') {
+                    if (whiles > 0) whiles--;
+                    else stop = 1;
+                } else if (n == 4 && strncmp(id, "then", 4) == 0) {
+                    if (ifs == 0 && whiles == 0) stop = 1;
+                } else if (n == 2 && id[0] == 'o' && id[1] == 'r') {
+                    if (ifs == 0 && whiles == 0) stop = 1;
+                } else if (stop_and && n == 3 && strncmp(id, "and", 3) == 0) {
+                    if (ifs == 0 && whiles == 0) stop = 1;
+                }
+            }
+            if (stop) return id;
+            continue;
+        }
+        p++;
+    }
+    return p;
+}
 static int cmp_holds(int op, int c) {
     if (op == 1) return c <= 0;
     if (op == 2) return c >= 0;
@@ -1359,10 +1407,12 @@ static BigDec bd_asin(BigDec x) {
     return r;
 } } }
 static BigDec bd_acos(BigDec x) {
-    BigDec a = bd_asin(x);
-    BigDec pi = bd_from_str(PI), two = bd_from_long(2);
-    BigDec h = bd_div(pi, two);
-    BigDec r = bd_sub(h, a);
+    BigDec a, pi, two, h, r;
+    if (bd_cmp_abs_int(&x, 1) > 0) { errf("error: acos domain"); return bd_from_long(0); }
+    a = bd_asin(x);
+    pi = bd_from_str(PI); two = bd_from_long(2);
+    h = bd_div(pi, two);
+    r = bd_sub(h, a);
     bd_free(&a); bd_free(&pi); bd_free(&two); bd_free(&h);
     return r;
 }
@@ -1794,6 +1844,9 @@ static void dexpect_close(void) {
 static BigDec dparse_expr(void);
 static BigDec dparse_seq(void);
 static BigDec dparse_unary(void);
+static BigDec dparse_cmp(void);
+static BigDec dparse_and(void);
+static BigDec dparse_or(void);
 static int ufunc_is(const char *name);
 static BigDec parse_if_dec(void);
 static BigDec parse_while_dec(void);
@@ -2072,11 +2125,84 @@ static BigDec dparse_add(void) {
     } } }
     return left;
 }
+static BigDec dparse_cmp(void) {
+    BigDec left, right;
+    int op, c;
+    left = dparse_add();
+    op = cmp_take(&dp);
+    if (!op || gerr) return left;
+    right = dparse_add();
+    if (gerr) { bd_free(&left); return right; }
+    c = bd_cmp(&left, &right);
+    bd_free(&left); bd_free(&right);
+    return bd_from_long(cmp_holds(op, c) ? 1 : 0);
+}
+static int logic_missing(const char *p, int stop_and, const char **end) {
+    const char *s;
+    s = p;
+    while (*s && isspace((unsigned char)*s)) s++;
+    *end = scan_logic(s, stop_and);
+    return *end == s;
+}
+static BigDec dparse_and(void) {
+    BigDec left, right;
+    const char *end;
+    int z;
+    left = dparse_cmp();
+    while (!gerr) {
+        dskip();
+        if (!take_kw(&dp, "and")) break;
+        if (logic_missing(dp, 1, &end)) {
+            errf("error: missing operand");
+            return left;
+        }
+        if (bd_is_zero(&left)) {
+            dp = end;
+            bd_free(&left);
+            left = bd_from_long(0);
+        } else {
+            right = dparse_cmp();
+            if (gerr) { bd_free(&left); return right; }
+            z = bd_is_zero(&right);
+            bd_free(&right);
+            bd_free(&left);
+            left = bd_from_long(!z);
+        }
+    }
+    return left;
+}
+static BigDec dparse_or(void) {
+    BigDec left, right;
+    const char *end;
+    int z;
+    left = dparse_and();
+    while (!gerr) {
+        dskip();
+        if (!take_kw(&dp, "or")) break;
+        if (logic_missing(dp, 0, &end)) {
+            errf("error: missing operand");
+            return left;
+        }
+        if (!bd_is_zero(&left)) {
+            dp = end;
+            bd_free(&left);
+            left = bd_from_long(1);
+        } else {
+            right = dparse_and();
+            if (gerr) { bd_free(&left); return right; }
+            z = bd_is_zero(&right);
+            bd_free(&right);
+            bd_free(&left);
+            left = bd_from_long(!z);
+        }
+    }
+    return left;
+}
 static BigDec dparse_expr(void) {
     const char *save;
     char name[64];
-    BigDec left, right, v;
-    int op, c, nv;
+    BigDec v;
+    int nv;
     char *printed;
     dskip();
     save = dp;
@@ -2102,14 +2228,7 @@ static BigDec dparse_expr(void) {
         }
         dp = save;
     }
-    left = dparse_add();
-    op = cmp_take(&dp);
-    if (!op || gerr) return left;
-    right = dparse_add();
-    if (gerr) { bd_free(&left); return right; }
-    c = bd_cmp(&left, &right);
-    bd_free(&left); bd_free(&right);
-    return bd_from_long(cmp_holds(op, c) ? 1 : 0);
+    return dparse_or();
 }
 static BigDec dparse_seq(void) {
     BigDec v, n;
@@ -2654,6 +2773,9 @@ static Val ufunc_invoke_val(const char *name);
 static Val xparse_expr(void);
 static Val xparse_seq(void);
 static Val xparse_unary(void);
+static Val xparse_cmp(void);
+static Val xparse_and(void);
+static Val xparse_or(void);
 static char *val_to_str(const Val *v);
 static Val val_parse_stored(const char *s);
 static Val xparse_atom(void) {
@@ -2884,11 +3006,77 @@ static Val xparse_add(void) {
     } } }
     return left;
 }
+static Val xparse_cmp(void) {
+    Val left, right;
+    int op, c;
+    left = xparse_add();
+    op = cmp_take(&xp);
+    if (!op || gerr) return left;
+    right = xparse_add();
+    if (gerr) { val_free(&left); return right; }
+    c = val_cmp(&left, &right);
+    val_free(&left); val_free(&right);
+    return val_bool(cmp_holds(op, c));
+}
+static Val xparse_and(void) {
+    Val left, right;
+    const char *end;
+    int z;
+    left = xparse_cmp();
+    while (!gerr) {
+        xskip();
+        if (!take_kw(&xp, "and")) break;
+        if (logic_missing(xp, 1, &end)) {
+            errf("error: missing operand");
+            return left;
+        }
+        if (val_is_zero(&left)) {
+            xp = end;
+            val_free(&left);
+            left = val_bool(0);
+        } else {
+            right = xparse_cmp();
+            if (gerr) { val_free(&left); return right; }
+            z = val_is_zero(&right);
+            val_free(&right);
+            val_free(&left);
+            left = val_bool(!z);
+        }
+    }
+    return left;
+}
+static Val xparse_or(void) {
+    Val left, right;
+    const char *end;
+    int z;
+    left = xparse_and();
+    while (!gerr) {
+        xskip();
+        if (!take_kw(&xp, "or")) break;
+        if (logic_missing(xp, 0, &end)) {
+            errf("error: missing operand");
+            return left;
+        }
+        if (!val_is_zero(&left)) {
+            xp = end;
+            val_free(&left);
+            left = val_bool(1);
+        } else {
+            right = xparse_and();
+            if (gerr) { val_free(&left); return right; }
+            z = val_is_zero(&right);
+            val_free(&right);
+            val_free(&left);
+            left = val_bool(!z);
+        }
+    }
+    return left;
+}
 static Val xparse_expr(void) {
     const char *save;
     char name[64];
-    Val left, right, v;
-    int op, c, nv;
+    Val v;
+    int nv;
     char *printed;
     xskip();
     save = xp;
@@ -2914,14 +3102,7 @@ static Val xparse_expr(void) {
         }
         xp = save;
     }
-    left = xparse_add();
-    op = cmp_take(&xp);
-    if (!op || gerr) return left;
-    right = xparse_add();
-    if (gerr) { val_free(&left); return right; }
-    c = val_cmp(&left, &right);
-    val_free(&left); val_free(&right);
-    return val_bool(cmp_holds(op, c));
+    return xparse_or();
 }
 static Val xparse_seq(void) {
     Val v, n;
@@ -2970,7 +3151,7 @@ static int is_reserved(const char *s) {
         "nCr","ncr","nPr","npr",
         "deg","rad","exact","approx","decimal","fraction",
         "quit","exit","help","history","hist","easter",
-        "if","then","else","fn","let","in","not","sum","prod","while","do","funcs", NULL
+        "if","then","else","fn","let","in","not","and","or","sum","prod","while","do","funcs", NULL
     };
     { int i; for (i = 0; r[i]; i++) if (!strcmp(s, r[i])) return 1;
     }return 0;
@@ -4042,7 +4223,7 @@ static void interactive(void) {
             printf("batch collects a program. run executes it quietly. cancel discards it\n");
             printf("fn name($args) = expr    if cond then a else b    let $x = expr in expr\n");
             printf("while cond do body      a parenthesized sequence is (a; b; c)\n");
-            printf("compare: < <= > >= == !=    not    sum($i, a, b, expr)    prod($i, a, b, expr)\n");
+            printf("compare: < <= > >= == !=    not and or    sum($i, a, b, expr)    prod($i, a, b, expr)\n");
             printf("$name is a variable of at most 31 characters. bare words are commands or functions. funcs lists functions\n");
             printf("> ");
             free(line);

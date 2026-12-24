@@ -1,0 +1,4 @@
+# Sum of the primes below 100. The result is 1060.
+fn isprime($n) = ( if $n < 2 then 0 else ( $d = 2; $prime = 1; while $prime * ($d * $d <= $n) do ( if $n % $d == 0 then $prime = 0 else $d = $d + 1 ); $prime ) )
+$s = sum($n, 2, 99, isprime($n) * $n)
+$s

@@ -164,6 +164,9 @@ CHANGELOG
 - Renamed from calc_easter to calc_lang_c89. The easter YEAR command
   is unchanged.
 - Renamed from calc_lang_c89 to calcscript.
+- limb_grow does not double a capacity past INT_MAX / 2. limb_shl
+  refuses a shift that does not fit in an int, and its writes stay
+  inside the allocated buffer.
 - A variable name is at most 31 characters. A longer name is
   "error: variable name too long".
 - hypot(a, b, ...) is the square root of the sum of the squares. It
